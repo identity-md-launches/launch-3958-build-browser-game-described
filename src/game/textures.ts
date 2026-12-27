@@ -42,6 +42,26 @@ export interface Textures {
   velvet: THREE.Texture;
   night: THREE.Texture;
   glow: THREE.Texture;
+  sign: THREE.Texture;
+}
+
+// The name of the game, in stitches: every letter is five wide and seven tall.
+const STITCHES = new Map<string, readonly string[]>([
+  ['R', ['11110', '10001', '10001', '11110', '10100', '10010', '10001']],
+  ['U', ['10001', '10001', '10001', '10001', '10001', '10001', '01110']],
+  ['G', ['01110', '10001', '10000', '10111', '10001', '10001', '01110']],
+  ['O', ['01110', '10001', '10001', '10001', '10001', '10001', '01110']],
+  ['D', ['11110', '10001', '10001', '10001', '10001', '10001', '11110']],
+  ['E', ['11111', '10000', '10000', '11110', '10000', '10000', '11111']],
+]);
+
+/** Calls stitch with the top left corner of each cell of the word that is filled. */
+function letters(word: string, x: number, y: number, cellW: number, cellH: number, stitch: (x: number, y: number) => void): void {
+  for (let i = 0; i < word.length; i += 1) {
+    const rows = STITCHES.get(word[i]);
+    if (!rows) continue;
+    for (let r = 0; r < rows.length; r += 1) for (let c = 0; c < 5; c += 1) if (rows[r][c] === '1') stitch(x + (i * 6 + c) * cellW, y + r * cellH);
+  }
 }
 
 const RUG_RED = '#b3202e';
@@ -77,7 +97,7 @@ function paintRug(g: CanvasRenderingContext2D, w: number, h: number): void {
   band(79, RUG_RED);
   // The field: stepped medallions.
   const cx = w / 2;
-  const cy = H / 2;
+  const cy = H * 0.33;
   for (const [r, colour] of [[168, RUG_GOLD], [156, RUG_BLUE], [122, RUG_CREAM], [108, RUG_RED]] as ReadonlyArray<readonly [number, string]>) {
     g.fillStyle = colour;
     for (let step = 0; step < 6; step += 1) {
@@ -95,7 +115,16 @@ function paintRug(g: CanvasRenderingContext2D, w: number, h: number): void {
   g.beginPath(); g.moveTo(cx - 18, cy - 26); g.quadraticCurveTo(cx - 72, cy - 22, cx - 82, cy - 68); g.moveTo(cx + 18, cy - 26); g.quadraticCurveTo(cx + 72, cy - 22, cx + 82, cy - 68); g.stroke();
   diamond(cx - 12, cy - 12, 6, RUG_BLUE);
   diamond(cx + 12, cy - 12, 6, RUG_BLUE);
-  for (const y of [130, H - 130]) for (const x of [112, w - 112]) { diamond(x, y, 24, RUG_GOLD); diamond(x, y, 13, RUG_BLUE); }
+  for (const y of [130]) for (const x of [112, w - 112]) { diamond(x, y, 24, RUG_GOLD); diamond(x, y, 13, RUG_BLUE); }
+  // The name, woven across the back where the camera looks. Tall stitches, because it is seen lying down.
+  const from = H * 0.6;
+  g.fillStyle = RUG_GOLD;
+  g.fillRect(79, from - 10, w - 158, H - 79 - from + 10);
+  g.fillStyle = RUG_BLUE;
+  g.fillRect(79, from, w - 158, H - 79 - from);
+  g.fillStyle = RUG_CREAM;
+  letters('RUG', cx - 8.5 * 17, from + 12, 17, 13, (x, y) => g.fillRect(x, y, 17.5, 13.5));
+  letters('RODEO', cx - 14.5 * 11.4, from + 116, 11.4, 15, (x, y) => g.fillRect(x, y, 12, 15.5));
   g.restore();
   // Pile: rows of slightly different thread.
   const rand = makeRng(5);
@@ -236,6 +265,20 @@ export function paintTextures(kit: Kit): Textures {
       g.fillStyle = '#c99a4c';
       for (const x of [0, w / 2 - 3, w - 6]) g.fillRect(x, 0, 6, h);
       for (let y = 0; y < h; y += 50) g.fillRect(0, y, w, 5);
+    }),
+    // The name again, in light bulbs on a red board.
+    sign: painted(kit, 1024, 192, true, (g, w, h) => {
+      g.fillStyle = '#e0a744';
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#5a0f1e';
+      g.fillRect(9, 9, w - 18, h - 18);
+      const cell = 18;
+      letters('RUG RODEO', (w - 53 * cell) / 2, (h - 7 * cell) / 2, cell, cell, (x, y) => {
+        g.fillStyle = '#b5631d';
+        g.beginPath(); g.arc(x + cell / 2, y + cell / 2, 9.4, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#fff0b8';
+        g.beginPath(); g.arc(x + cell / 2, y + cell / 2, 7.6, 0, Math.PI * 2); g.fill();
+      });
     }),
     glow: painted(kit, 128, 128, true, (g, w, h) => {
       const halo = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);

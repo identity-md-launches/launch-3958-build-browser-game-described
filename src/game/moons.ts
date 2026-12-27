@@ -81,7 +81,7 @@ export function buildMoons(tex: Textures): Moons {
           hung.age += dt;
           const k = Math.min(1, hung.age / 0.4);
           hung.group.position.lerp(hand, Math.min(1, dt * 18));
-          hung.moon.scale.setScalar(Math.max(0.01, 1 + Math.sin(k * Math.PI) * 0.7 - k));
+          hung.moon.scale.setScalar(Math.max(0.01, 1 + Math.sin(k * Math.PI) * 0.7 - k) * m.size);
           hung.moon.rotation.y += dt * 16;
           hung.string.visible = false;
           continue;
@@ -91,7 +91,8 @@ export function buildMoons(tex: Textures): Moons {
         hung.group.position.set(m.x + swing, m.y + gone * gone * 1.5, -(m.at - distance));
         hung.group.rotation.z = -swing * 0.6;
         const near = Math.max(0, 1 - Math.abs(m.at - distance) / 9);
-        hung.moon.scale.setScalar(1 + near * 0.16 * Math.abs(Math.sin(clock * 8)));
+        hung.moon.scale.setScalar(m.size * (1 + near * 0.16 * Math.abs(Math.sin(clock * 8))));
+        hung.string.position.y = 0.55 * m.size;
         hung.moon.rotation.y = Math.sin(clock * 1.2 + m.at * 2) * 0.4;
         hung.string.visible = true;
         hung.string.scale.y = Math.max(0.1, CEILING - hung.group.position.y);

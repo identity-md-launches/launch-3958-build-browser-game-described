@@ -20,7 +20,8 @@ const RED_LIGHT = new THREE.Color(1, 0.3, 0.2);
 
 export interface Hall {
   group: THREE.Group;
-  update(dt: number, clock: number, distance: number, cheer: number): void;
+  /** flash is a jolt of light, 0 to 1. giantZ is where somebody too tall for the signs is running, if anybody is. */
+  update(dt: number, clock: number, distance: number, cheer: number, flash: number, giantZ: number | null): void;
   candles(clock: number, list: readonly FallingCandle[], distance: number, calm: boolean): void;
 }
 
@@ -120,11 +121,11 @@ export function buildHall(kit: Kit, tex: Textures): Hall {
   for (const beam of [0, -12]) rails.push(block(WALL * 2, 0.22, 0.5, 0, HEIGHT - 0.1, beam));
   // One chandelier to a stretch: a ring of little lights well above the moons.
   const bulbs: THREE.BufferGeometry[] = [];
-  for (const [radius, y] of [[1.5, 8.1], [0.85, 8.6]] as ReadonlyArray<readonly [number, number]>) {
+  for (const [radius, y] of [[1.5, 9.0], [0.85, 9.35]] as ReadonlyArray<readonly [number, number]>) {
     rails.push(new THREE.TorusGeometry(radius, 0.06, 6, 28).rotateX(Math.PI / 2).translate(0, y, -12));
     for (let i = 0; i < 10; i += 1) bulbs.push(new THREE.SphereGeometry(0.085, 8, 6).scale(1, 1.7, 1).translate(Math.cos((i / 10) * Math.PI * 2) * radius, y + 0.2, -12 + Math.sin((i / 10) * Math.PI * 2) * radius));
   }
-  rails.push(new THREE.CylinderGeometry(0.04, 0.04, 2, 6).translate(0, 9, -12));
+  rails.push(new THREE.CylinderGeometry(0.04, 0.04, 1, 6).translate(0, 9.5, -12));
   tile(mergeGeometries(walls), paper);
   tile(mergeGeometries(panels), panel, 'receive');
   tile(mergeGeometries(rails), gilt);
@@ -132,6 +133,13 @@ export function buildHall(kit: Kit, tex: Textures): Hall {
   tile(mergeGeometries(panes), glass);
   tile(mergeGeometries(drapes), curtain);
   tile(mergeGeometries(bulbs), flame);
+
+  // The name of the game, in lights across the hall. It hangs above the tallest person who will ever run under it.
+  const board = new THREE.PlaneGeometry(9.4, 1.76, 20, 1);
+  const bend = board.attributes.position;
+  for (let i = 0; i < bend.count; i += 1) { const x = bend.getX(i) / 4.7; bend.setXYZ(i, bend.getX(i), bend.getY(i) - 0.9 + x * x * 0.35, x * x * 1.1); }
+  board.computeVertexNormals();
+  const signs = tile(board, new THREE.MeshStandardMaterial({ map: tex.sign, emissive: 0xffffff, emissiveMap: tex.sign, emissiveIntensity: 0.9, bumpMap: tex.paper, bumpScale: 0.2, roughness: 0.5, side: THREE.DoubleSide }));
 
   // The standing candles: green and red, turn about.
   const standing = waxShape(5.9, 0.68);
@@ -186,7 +194,7 @@ export function buildHall(kit: Kit, tex: Textures): Hall {
   // ---- the candles that fall ----------------------------------------------
   const fallerWax = waxShape(FALLER_LENGTH, 0.5);
   const stripe = new THREE.MeshStandardMaterial({ color: 0x120806, emissive: 0xff5a1c, emissiveIntensity: 2.4, emissiveMap: tex.glow, map: tex.glow, transparent: true, depthWrite: false, roughness: 1 });
-  const fallers = [0, 1, 2].map(() => {
+  const fallers = [0, 1, 2, 3, 4, 5].map(() => {
     const holder = new THREE.Group();
     const body = new THREE.Mesh(fallerWax, greenWax);
     body.castShadow = true;
@@ -202,9 +210,22 @@ export function buildHall(kit: Kit, tex: Textures): Hall {
 
   return {
     group,
-    update(dt, clock, distance, cheer) {
+    update(dt, clock, distance, cheer, flash, giantZ) {
       const slid = distance % PERIOD;
       moving.position.z = slid;
+      for (let i = 0; i < TILES; i += 1) {
+        // Each sign hangs from its top edge. It swings flat against the ceiling as it comes close, so it never
+        // hides the ride, and the giant's head knocks it up there sooner.
+        const at = FIRST - i * PERIOD - 2;
+        const gap = giantZ === null ? 99 : Math.abs(at + slid - giantZ - 1);
+        const knock = Math.max(0, Math.min(1, Math.max(1.5 - gap / 6, (at + slid + 15) / 6)));
+        pose.position.set(0, 8.65 + knock * 0.75, at);
+        pose.rotation.set(-knock * 1.45 + Math.sin(clock * 2 + i) * 0.04, 0, 0);
+        pose.scale.setScalar(1);
+        pose.updateMatrix();
+        signs.setMatrixAt(i, pose.matrix);
+      }
+      signs.instanceMatrix.needsUpdate = true;
       const flicker = 1 + Math.sin(clock * 17) * 0.05 + Math.sin(clock * 29) * 0.04;
       flames.position.y = (flicker - 1) * 1.5;
       for (let i = 0; i < lights.length; i += 1) {
@@ -217,7 +238,7 @@ export function buildHall(kit: Kit, tex: Textures): Hall {
         light.position.set(side * (CANDLE_X - 1.6), 6.2, z);
         light.color.copy(green ? GREEN_LIGHT : RED_LIGHT);
         const near = Math.max(0, 1 - Math.abs(z) / 12);
-        light.intensity = 46 * near * flicker;
+        light.intensity = 46 * near * flicker * (1 + flash * 1.4);
       }
       for (let i = 0; i < people.length; i += 1) {
         const p = people[i];

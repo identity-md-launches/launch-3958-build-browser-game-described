@@ -50,6 +50,30 @@ class Bent {
 
 const v = (x = 0, y = 0, z = 0): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
+const clampTilt = (tilt: number): number => Math.max(-1, Math.min(1, tilt));
+
+/** One colour over a whole shape, so that shapes of many colours can be one mesh. */
+export function tinted(geometry: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const c = new THREE.Color(hex);
+  const count = geometry.attributes.position.count;
+  const colours = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) { colours[i * 3] = c.r; colours[i * 3 + 1] = c.g; colours[i * 3 + 2] = c.b; }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+  return geometry;
+}
+
+/** A top hat, a party hat, a fez and a crown, each standing on its brim. */
+function extraHats(tex: Textures): THREE.Mesh[] {
+  const felt = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, bumpMap: tex.weave, bumpScale: 0.4 });
+  const spikes = [0, 1, 2, 3, 4, 5].map((i) => tinted(new THREE.ConeGeometry(0.06, 0.16, 6).translate(Math.cos((i / 6) * Math.PI * 2) * 0.16, 0.2, Math.sin((i / 6) * Math.PI * 2) * 0.16), 0xffc23a));
+  return [
+    mergeGeometries([tinted(new THREE.CylinderGeometry(0.21, 0.19, 0.36, 16).translate(0, 0.18, 0), 0x2b2438), tinted(new THREE.CylinderGeometry(0.34, 0.34, 0.03, 18), 0x2b2438), tinted(new THREE.CylinderGeometry(0.197, 0.195, 0.07, 16).translate(0, 0.06, 0), 0xd8475f)]),
+    mergeGeometries([tinted(new THREE.CylinderGeometry(0.05, 0.2, 0.4, 14).translate(0, 0.2, 0), 0x3fbf6a), tinted(new THREE.TorusGeometry(0.13, 0.025, 6, 14).rotateX(Math.PI / 2).translate(0, 0.18, 0), 0xfff4d6), tinted(new THREE.SphereGeometry(0.08, 10, 8).translate(0, 0.42, 0), 0xffd35c)]),
+    mergeGeometries([tinted(new THREE.CylinderGeometry(0.15, 0.2, 0.28, 16).translate(0, 0.14, 0), 0xc2202a), tinted(new THREE.SphereGeometry(0.05, 8, 6).translate(0.19, 0.2, 0), 0xffd35c), tinted(new THREE.CylinderGeometry(0.012, 0.012, 0.2, 5).rotateZ(1.2).translate(0.1, 0.27, 0), 0xffd35c)]),
+    mergeGeometries([tinted(new THREE.CylinderGeometry(0.19, 0.18, 0.16, 16, 1, true).translate(0, 0.08, 0), 0xffc23a), ...spikes, tinted(new THREE.SphereGeometry(0.045, 8, 6).translate(0, 0.08, 0.185), 0xff5a45)]),
+  ].map((geometry) => new THREE.Mesh(geometry, felt));
+}
+
 function cast(mesh: THREE.Mesh): THREE.Mesh { mesh.castShadow = true; return mesh; }
 
 // ---- the rider ---------------------------------------------------------------
@@ -66,6 +90,8 @@ export interface RiderPose {
   after: number;
   /** A moon close enough to grab at, in the world. */
   moon: THREE.Vector3 | null;
+  /** Hats the crowd has thrown on top of his own. */
+  hats: number;
   /** How far past the rug's edge the fall has carried him, across the floor. */
   slide: number;
 }
@@ -140,6 +166,10 @@ export function buildRider(tex: Textures): Rider {
   hat.add(cast(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.25, 0.3, 18).scale(0.9, 1, 1.1).translate(0, 0.16, 0), hide)));
   hat.add(new THREE.Mesh(new THREE.CylinderGeometry(0.243, 0.255, 0.06, 18).scale(0.9, 1, 1.1).translate(0, 0.05, 0), trim));
   head.add(hat);
+  // Each time Nana gets help, the crowd throws him another hat, and he wears them all.
+  const tall = [0.3, 0.37, 0.28, 0.4];
+  const stack = extraHats(tex).map((mesh) => { mesh.visible = false; mesh.castShadow = true; head.add(mesh); return { mesh, worn: 0 }; });
+  let sway = 0;
 
   const legs = [-1, 1].map(() => new Bent(pyjama, 0.115));
   const arms = [-1, 1].map(() => new Bent(robe, 0.095));
@@ -191,6 +221,18 @@ export function buildRider(tex: Textures): Rider {
       const fling = fallen ? Math.max(0, 3.4 * p.after - 2.35 * p.after * p.after) : p.mode === 'won' ? Math.abs(Math.sin(p.after * 6)) * 0.55 : Math.min(0.3, p.air * 0.28);
       hat.position.set(0, 0.17 + fling, 0);
       hat.rotation.set(0.08, fallen ? p.after * 9 : 0, fallen ? 0.24 : Math.sin(p.clock * 9) * 0.05);
+      sway += (clampTilt(p.tiltX) - sway) * Math.min(1, dt * 7);
+      let top = 0.17 + 0.29;
+      stack.forEach((extra, i) => {
+        extra.worn = i < p.hats ? Math.min(1, extra.worn + dt * 3.4) : 0;
+        extra.mesh.visible = extra.worn > 0;
+        const drop = 1 - extra.worn;
+        const loose = fling * (1.25 + i * 0.3);
+        const out = (i % 2 === 0 ? 1 : -1) * (fallen ? p.after * (0.7 + i * 0.35) : 0);
+        extra.mesh.position.set((sway - p.tiltX) * 0.2 * (i + 1) + Math.sin(p.clock * 9 + i) * 0.012 * (i + 1) + out, top + loose + drop * drop * 2.6, 0);
+        extra.mesh.rotation.set(drop * 5, fallen ? p.after * (6 + i * 2) : i, (sway - p.tiltX) * 0.2 * (i + 1));
+        top += tall[i];
+      });
       tails.forEach((tail, i) => { tail.rotation.set(0.7 + Math.sin(p.clock * 13 + i) * 0.35, 0, (i - 0.5) * 0.5); });
 
       legs.forEach((leg, i) => {
@@ -250,6 +292,8 @@ export interface NanaPose {
   speed: number;
   mode: 'ride' | 'fallen' | 'won';
   after: number;
+  /** Her jump over a fallen candle. */
+  hop: number;
 }
 
 export interface Nana {
@@ -322,7 +366,7 @@ export function buildNana(tex: Textures): Nana {
       const running = Math.min(1, p.speed / 6) * (1 - won);
       const stride = p.clock * (11 + p.speed * 0.7);
       const crouch = p.mode === 'ride' ? wind * 0.2 : 0;
-      group.position.set(x, hopping + Math.abs(Math.sin(stride)) * 0.07 * running, -NANA_AHEAD - nana.carried);
+      group.position.set(x, p.hop + hopping + Math.abs(Math.sin(stride)) * 0.07 * running, -NANA_AHEAD - nana.carried);
       // Beaten, she sits down flat with her slippers in the air.
       group.rotation.set(-won * 0.35, Math.sin(stride) * 0.06 * running, -p.side * p.heave * 0.25);
       const hips = 0.62 - crouch - won * 0.4;
