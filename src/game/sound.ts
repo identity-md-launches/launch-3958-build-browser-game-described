@@ -2,7 +2,7 @@
 // with the ride, the rug rushing over the floor, the crowd, and each bump, yank and grab.
 import type { Kit } from '../platform/kit/types';
 
-export type SoundName = 'windUp' | 'yank' | 'dodge' | 'miss' | 'hop' | 'land' | 'buck' | 'creak' | 'thud' | 'bump' | 'clear' | 'fall' | 'skid' | 'win' | 'tick' | 'held' | 'saved' | 'join' | 'moo' | 'quake' | 'step';
+export type SoundName = 'windUp' | 'yank' | 'dodge' | 'miss' | 'hop' | 'land' | 'buck' | 'creak' | 'thud' | 'bump' | 'clear' | 'fall' | 'skid' | 'win' | 'tick' | 'held' | 'saved' | 'join' | 'moo' | 'quake' | 'step' | 'yelp' | 'whisk' | 'rank';
 
 export interface SoundState {
   /** A round is being ridden: the band plays out loud. */
@@ -49,10 +49,14 @@ export function createSound(kit: Kit): Sound {
   limit.ratio.value = 12;
   limit.attack.value = 0.003;
   limit.release.value = 0.16;
-  // The limiter turns itself up by about half: turn that back down.
+  // Loud, then rounded off: the curve bends the very top of a wave over, so nothing can crackle.
   const level = ctx.createGain();
-  level.gain.value = 0.55;
-  dry.connect(limit).connect(level).connect(out);
+  level.gain.value = 1.3;
+  const bend = ctx.createWaveShaper();
+  const curve = new Float32Array(1025);
+  for (let i = 0; i < curve.length; i += 1) { const v = (i / 512 - 1) * 1.25; curve[i] = Math.tanh(v) * 1.08; }
+  bend.curve = curve;
+  dry.connect(limit).connect(level).connect(bend).connect(out);
 
   // The ballroom's echo: a burst of dying noise.
   const impulse = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 1.5), ctx.sampleRate);
@@ -163,11 +167,11 @@ export function createSound(kit: Kit): Sound {
     update(state) {
       act = state.act;
       const now = ctx.currentTime;
-      rush.gain.gain.setTargetAtTime(state.rush * (state.playing ? 0.13 : 0.04), now, 0.12);
+      rush.gain.gain.setTargetAtTime(state.rush * (state.playing ? 0.17 : 0.05), now, 0.12);
       rush.filter.frequency.setTargetAtTime(320 + state.rush * 700 + state.danger * 500, now, 0.12);
-      crowd.gain.gain.setTargetAtTime(0.012 + state.cheer * 0.17, now, 0.09);
+      crowd.gain.gain.setTargetAtTime(0.016 + state.cheer * 0.24, now, 0.09);
       crowd.filter.frequency.setTargetAtTime(700 + state.cheer * 700, now, 0.12);
-      band.gain.setTargetAtTime(state.playing ? 0.62 : 0.2, now, 0.15);
+      band.gain.setTargetAtTime(state.playing ? 1.5 : 0.62, now, 0.15);
       if (state.playing !== wasPlaying) { wasPlaying = state.playing; if (state.playing) step = 0; }
       key = state.playing ? act * 2 : 0;
       if (ctx.state !== 'running') return;
@@ -230,9 +234,12 @@ export function createSound(kit: Kit): Sound {
         tone('sine', 92, 44, now, 0.17, 0.32, dry, 0.006, 0.1);
         hiss('lowpass', 700, 180, now, 0.12, 0.16);
       } else if (name === 'creak') {
+        voice([330, 470, 460, 250], [[420, 1900], [420, 1900], [600, 1100], [480, 1200]], now + 0.05, 0.62, 0.26);
         for (let i = 0; i < 7; i += 1) tone('sawtooth', 210 - i * 14 + Math.random() * 24, 120, now + i * 0.085, 0.07, 0.11);
       } else if (name === 'thud') {
         tone('sine', 95, 28, now, 0.55, 0.75);
+        tone('triangle', 240, 520, now + 0.05, 0.16, 0.16);
+        tone('triangle', 200, 430, now + 0.24, 0.13, 0.09);
         hiss('lowpass', 1100, 110, now, 0.4, 0.6);
       } else if (name === 'bump') {
         tone('square', 210, 60, now, 0.24, 0.2);
@@ -267,6 +274,13 @@ export function createSound(kit: Kit): Sound {
         tone('sine', 70, 20, now, 1.1, 0.95);
         hiss('lowpass', 700, 70, now, 0.9, 0.8);
         voice([300, 340, 180], [[700, 1100], [800, 1200], [600, 1000]], now + 0.12, 0.9, 0.34);
+      } else if (name === 'yelp') {
+        voice([360, 720, 560, 640], [[420, 900], [800, 1250], [760, 1200], [500, 900]], now, 0.42, 0.3);
+      } else if (name === 'whisk') {
+        hiss('bandpass', 900, 3400, now, 0.16, 0.12, dry, 0.05, 2);
+      } else if (name === 'rank') {
+        [0, 4, 7, 12, 16].forEach((n, i) => { tone('square', note(n + 12 + key), note(n + 12 + key), now + i * 0.06, i === 4 ? 0.5 : 0.12, 0.09); tone('triangle', note(n + key), note(n + key), now + i * 0.06, 0.3, 0.16); });
+        hiss('highpass', 4200, 7000, now + 0.24, 0.6, 0.16);
       } else if (name === 'step') {
         tone('sine', 64, 28, now, 0.26, 0.42, dry, 0.006, 0.2);
       } else if (name === 'tick') {

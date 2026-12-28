@@ -191,10 +191,12 @@ export class Ride {
   private balanceStep(dt: number, leanX: number, leanY: number): void {
     const grip = this.air > 0.05 ? 0.6 : 1;
     // Leaning into a tilt does less the further over the rider is, so holding a key is a slow mistake, not an instant one.
-    const pushX = CONTROL * leanX * (leanX * this.tiltX < 0 ? CATCH : 1 - 0.7 * Math.abs(this.tiltX)) * grip * Math.min(1, 0.55 + this.time * 0.15);
+    // The first few seconds forgive: long enough to find out what a lean does.
+    const early = Math.min(1, 0.4 + this.time * 0.15);
+    const pushX = CONTROL * leanX * (leanX * this.tiltX < 0 ? CATCH : (1 - 0.7 * Math.abs(this.tiltX)) * early) * grip;
     const pushZ = -CONTROL * leanY * (leanY * this.tiltZ > 0 ? CATCH : 0.8) * grip;
     this.limp = Math.abs(leanX) + Math.abs(leanY) > 0.05 ? 0 : this.limp + dt;
-    const topple = TOPPLE * (1 + Math.max(0, this.limp - 3.5) * 0.5);
+    const topple = TOPPLE * (1 + Math.max(0, this.limp - 3.5) * 0.5) * Math.min(1, 0.15 + this.time * 0.2);
     this.spinX += (topple * this.tiltX + pushX - DAMP * this.spinX) * dt;
     // Fore and aft the rider half recovers alone: side to side is the game.
     this.spinZ += (-2.2 * this.tiltZ + pushZ - DAMP * this.spinZ) * dt;
@@ -349,6 +351,7 @@ export class Ride {
     this.surge *= Math.exp(-dt * 4);
     this.buckPower *= Math.exp(-dt * 4);
     this.vx *= Math.exp(-dt * 5);
+    this.leanX *= Math.exp(-dt * 6);
     this.x = clamp(this.x + this.vx * dt, -LANE, LANE);
     if (this.phase === 'won') {
       this.tiltX *= Math.exp(-dt * 6);

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Kit } from '../platform/kit/types';
+import { tinted } from './people';
 import type { FallingCandle } from './ride';
 import { makeRng, type Textures } from './textures';
 
@@ -148,11 +149,13 @@ export function buildHall(kit: Kit, tex: Textures): Hall {
     { x: -CANDLE_X, z: -6, green: true }, { x: CANDLE_X, z: -6, green: false }, { x: -CANDLE_X, z: -18, green: false }, { x: CANDLE_X, z: -18, green: true },
   ];
   const place = (shape: THREE.BufferGeometry, y: number, green: boolean | null) => mergeGeometries(spots.filter((s) => green === null || s.green === green).map((s) => shape.clone().translate(s.x, y, s.z)));
-  tile(place(standing, 0.18, true), greenWax, 'cast');
-  tile(place(standing, 0.18, false), redWax, 'cast');
+  // Each colour is its own dancer: wax, wick and flame squash and stretch together, green on the beat and red off it.
+  const dancers = [true, false].map((green) => [
+    tile(place(standing, 0.18, green), green ? greenWax : redWax, 'cast'),
+    tile(place(new THREE.CylinderGeometry(0.05, 0.06, 0.5, 6), 6.05, green), wick),
+    tile(place(oneFlame, 6.15, green), flame),
+  ]);
   tile(place(new THREE.CylinderGeometry(1.15, 0.8, 0.22, 22), 0.11, null), gilt, 'receive');
-  tile(place(new THREE.CylinderGeometry(0.05, 0.06, 0.5, 6), 6.05, null), wick);
-  const flames = tile(place(oneFlame, 6.15, null), flame);
 
   // Candlelight that travels with the candles. A light changes candle only while it is dark.
   const lights = [-1, -1, 1, 1].map((side) => {
@@ -165,13 +168,24 @@ export function buildHall(kit: Kit, tex: Textures): Hall {
   const rand = makeRng(4);
   const crowdCount = kit.quality === 'low' ? 30 : 60;
   const cloth = new THREE.MeshStandardMaterial({ roughness: 0.85, bumpMap: tex.weave, bumpScale: 0.5 });
-  const skin = new THREE.MeshStandardMaterial({ roughness: 0.7, bumpMap: tex.paper, bumpScale: 0.2 });
+  const skin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, bumpMap: tex.paper, bumpScale: 0.2 });
   const felt = new THREE.MeshStandardMaterial({ color: 0x241a2e, roughness: 0.7, bumpMap: tex.weave, bumpScale: 0.4 });
   const bodyShape = new THREE.LatheGeometry([[0, 0], [0.44, 0], [0.36, 0.45], [0.23, 0.85], [0.3, 1.1], [0.24, 1.3], [0, 1.36]].map(([x, y]) => new THREE.Vector2(x, y)), 12);
-  const headShape = mergeGeometries([new THREE.SphereGeometry(0.23, 12, 9).translate(0, 1.55, 0), new THREE.SphereGeometry(0.06, 6, 5).translate(0, 1.53, 0.23)]);
+  // Heads with round eyes and a mouth wide open, and both hands in the air. The skin colour is laid over all of it.
+  const headShape = mergeGeometries([
+    tinted(new THREE.SphereGeometry(0.23, 12, 9).translate(0, 1.55, 0), 0xffffff),
+    tinted(new THREE.SphereGeometry(0.05, 6, 5).translate(0, 1.55, 0.23), 0xffd9d0),
+    tinted(new THREE.SphereGeometry(0.07, 8, 6).scale(1, 1.25, 0.5).translate(0, 1.44, 0.195), 0x2a0f1c),
+    ...[-1, 1].flatMap((s) => [
+      tinted(new THREE.SphereGeometry(0.034, 6, 5).translate(s * 0.085, 1.61, 0.205), 0x1a0d12),
+      tinted(new THREE.SphereGeometry(0.075, 7, 5).translate(s * 0.5, 1.86, 0.06), 0xffffff),
+    ]),
+  ]);
+  const sleeveShape = mergeGeometries([-1, 1].map((s) => new THREE.CylinderGeometry(0.055, 0.08, 0.82, 7).translate(0, 0.41, 0).rotateZ(-s * 0.42).translate(s * 0.17, 1.12, 0.03)));
   const hatShape = mergeGeometries([new THREE.CylinderGeometry(0.2, 0.19, 0.36, 12).translate(0, 1.92, 0), new THREE.CylinderGeometry(0.32, 0.32, 0.035, 14).translate(0, 1.75, 0)]);
   const bodies = new THREE.InstancedMesh(bodyShape, cloth, crowdCount);
   const heads = new THREE.InstancedMesh(headShape, skin, crowdCount);
+  const sleeves = new THREE.InstancedMesh(sleeveShape, cloth, crowdCount);
   const hats = new THREE.InstancedMesh(hatShape, felt, crowdCount);
   const people: Array<{ x: number; z: number; tall: number; beat: number; hat: boolean }> = [];
   const gowns = [0xd8475f, 0x3f9a78, 0xf0b64c, 0x5a6fd0, 0xe98bb0, 0x2b2438, 0x2b2438];
@@ -186,26 +200,57 @@ export function buildHall(kit: Kit, tex: Textures): Hall {
     const nearCandle = Math.abs(((lane + 6) % 12) - 0) < 1.3 || Math.abs(((lane + 6) % 12) - 12) < 1.3;
     people.push({ x: side * (nearCandle ? 9.1 : 8.2 + rand() * 0.8), z: -lane + 14, tall: 0.92 + rand() * 0.28, beat: rand() * Math.PI * 2, hat: gown === 0x2b2438 });
     bodies.setColorAt(i, tint.setHex(gown));
+    sleeves.setColorAt(i, tint);
     heads.setColorAt(i, tint.setHex(skins[Math.floor(rand() * skins.length)]));
   }
-  for (const mesh of [bodies, heads, hats]) { mesh.frustumCulled = false; moving.add(mesh); }
+  for (const mesh of [bodies, heads, sleeves, hats]) { mesh.frustumCulled = false; moving.add(mesh); }
+  // Four of them brought placards, and they are not on the rider's side. They lean out over the crowd.
+  const placards: THREE.BufferGeometry[] = [];
+  const sticks: THREE.BufferGeometry[] = [];
+  [{ side: -1, z: -2.6 }, { side: 1, z: -9.4 }, { side: -1, z: -14.6 }, { side: 1, z: -21.4 }].forEach(({ side, z }, i) => {
+    const card = new THREE.BoxGeometry(1.9, 0.95, 0.05);
+    const at = card.attributes.uv;
+    for (let k = 0; k < at.count; k += 1) at.setXY(k, at.getX(k), 1 - (i + 1 - at.getY(k)) / 4);
+    placards.push(card.rotateZ(side * 0.08).rotateY(-side * 0.5).translate(side * 7.9, 2.95, z));
+    sticks.push(new THREE.CylinderGeometry(0.035, 0.035, 1.6, 6).translate(side * 7.9, 1.8, z - 0.04));
+  });
+  const waved = [
+    tile(mergeGeometries(placards), new THREE.MeshStandardMaterial({ map: tex.placards, emissive: 0xffffff, emissiveMap: tex.placards, emissiveIntensity: 0.18, bumpMap: tex.paper, bumpScale: 0.3, roughness: 0.85 })),
+    tile(mergeGeometries(sticks), panel),
+  ];
   const pose = new THREE.Object3D();
 
   // ---- the candles that fall ----------------------------------------------
   const fallerWax = waxShape(FALLER_LENGTH, 0.5);
   const stripe = new THREE.MeshStandardMaterial({ color: 0x120806, emissive: 0xff5a1c, emissiveIntensity: 2.4, emissiveMap: tex.glow, map: tex.glow, transparent: true, depthWrite: false, roughness: 1 });
+  // Only the candles that are going to fall have faces: a face means move. They wake up, look worried, and scream.
+  const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, bumpMap: tex.paper, bumpScale: 0.1 });
+  const eyes = mergeGeometries([-1, 1].flatMap((s) => [
+    tinted(new THREE.SphereGeometry(0.2, 14, 10).scale(1, 1.2, 0.5).translate(s * 0.21, 0, 0.46), 0xffffff),
+    tinted(new THREE.SphereGeometry(0.085, 10, 8).translate(s * 0.17, -0.03, 0.55), 0x1a0d12),
+    tinted(new THREE.BoxGeometry(0.3, 0.075, 0.07).rotateZ(-s * 0.45).translate(s * 0.23, 0.34, 0.5), 0x1a0d12),
+  ]));
+  const yell = mergeGeometries([
+    tinted(new THREE.SphereGeometry(0.2, 14, 10).scale(1, 1, 0.35).translate(0, 0, 0.47), 0x2a0f1c),
+    tinted(new THREE.SphereGeometry(0.12, 10, 8).scale(1, 0.6, 0.35).translate(0, -0.09, 0.51), 0xff7f8f),
+  ]);
   const fallers = [0, 1, 2, 3, 4, 5].map(() => {
     const holder = new THREE.Group();
     const body = new THREE.Mesh(fallerWax, greenWax);
     body.castShadow = true;
     const fire = new THREE.Mesh(oneFlame, flame);
     fire.position.y = FALLER_LENGTH - 0.05;
-    holder.add(body, fire);
+    const look = new THREE.Mesh(eyes, paint);
+    const mouth = new THREE.Mesh(yell, paint);
+    look.position.y = FALLER_LENGTH * 0.72;
+    mouth.position.y = FALLER_LENGTH * 0.72 - 0.52;
+    holder.add(body, fire, look, mouth);
     const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.6, 0.16, 18).translate(0, 0.08, 0), gilt);
     const mark = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), stripe);
     mark.position.y = 0.02;
     group.add(holder, dish, mark);
-    return { holder, body, fire, dish, mark };
+    const slot: { shown: FallingCandle | null; hitAt: number } = { shown: null, hitAt: 0 };
+    return { holder, body, fire, look, mouth, dish, mark, slot };
   });
 
   return {
@@ -227,7 +272,12 @@ export function buildHall(kit: Kit, tex: Textures): Hall {
       }
       signs.instanceMatrix.needsUpdate = true;
       const flicker = 1 + Math.sin(clock * 17) * 0.05 + Math.sin(clock * 29) * 0.04;
-      flames.position.y = (flicker - 1) * 1.5;
+      dancers.forEach((parts, i) => {
+        const bounce = 1 + Math.sin(clock * 6.5 + i * Math.PI) * (0.012 + cheer * 0.06);
+        for (const part of parts) part.scale.y = bounce;
+        parts[2].position.y = (flicker - 1) * 1.5;
+      });
+      for (const part of waved) part.position.y = Math.abs(Math.sin(clock * (3 + cheer * 4))) * (0.08 + cheer * 0.4);
       for (let i = 0; i < lights.length; i += 1) {
         const { light, side } = lights[i];
         // Candles on a side stand 12 m apart, so the two nearest are the ones in the last and the next 12 m.
@@ -249,12 +299,14 @@ export function buildHall(kit: Kit, tex: Textures): Hall {
         pose.updateMatrix();
         bodies.setMatrixAt(i, pose.matrix);
         heads.setMatrixAt(i, pose.matrix);
+        sleeves.setMatrixAt(i, pose.matrix);
         if (!p.hat) pose.scale.setScalar(0.001); else pose.position.y += cheer * jump * 1.6;
         pose.updateMatrix();
         hats.setMatrixAt(i, pose.matrix);
       }
       bodies.instanceMatrix.needsUpdate = true;
       heads.instanceMatrix.needsUpdate = true;
+      sleeves.instanceMatrix.needsUpdate = true;
       hats.instanceMatrix.needsUpdate = true;
     },
     candles(clock, list, distance, calm) {
@@ -269,9 +321,20 @@ export function buildHall(kit: Kit, tex: Textures): Hall {
         const rest = c.landed ? 0 : Math.sin(clock * 21) * (c.tipping ? 0.03 : 0);
         f.holder.position.set(c.side * FALLER_X, 0.12 + c.fall * 0.36, z);
         f.holder.rotation.z = c.side * (c.fall * (Math.PI / 2) + rest);
+        // It lands like rubber: flat, then long, then still.
+        if (f.slot.shown !== c) { f.slot.shown = c; f.slot.hitAt = clock - 9; }
+        if (!c.landed) f.slot.hitAt = clock;
+        const since = clock - f.slot.hitAt;
+        const thud = c.landed ? Math.exp(-since * 5) * Math.cos(since * 24) * 0.2 : 0;
+        f.holder.scale.set(1 - thud * 1.6, 1 + thud, 1 + thud);
         f.dish.position.set(c.side * FALLER_X, 0, z);
         f.body.material = c.side < 0 ? greenWax : redWax;
         f.fire.visible = !c.landed;
+        // Asleep until its time comes, then wide awake; flat out, it is done.
+        const awake = c.landed ? 0.35 : c.tipping ? 1.25 : 0.7;
+        f.look.scale.set(awake > 1 ? 1.15 : 1, awake, 1);
+        const cry = c.landed ? 0.25 : c.tipping ? 1.1 + Math.sin(clock * 26) * (calm ? 0 : 0.25) + c.fall * 0.6 : 0.3;
+        f.mouth.scale.set(c.landed ? 1.3 : 0.8 + cry * 0.25, cry, 1);
         f.mark.position.set(c.side * (FALLER_X - FALLER_LENGTH / 2), 0.02, z);
         const beat = calm ? 1 : 0.75 + Math.sin(clock * 18) * 0.25;
         f.mark.scale.set(FALLER_LENGTH * 1.45, 1, 4.4 * beat);

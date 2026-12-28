@@ -186,6 +186,11 @@ export function buildRider(tex: Textures): Rider {
   let from = { x: 0, z: 0, y: 0 };
   let wasFallen = false;
   let spin = 1;
+  // Squash and stretch: a spring that hops, landings and bucks kick.
+  let stretch = 0;
+  let stretching = 0;
+  let wasUp = false;
+  let lastBuck = 0;
 
   return {
     group, hand, head: headAt,
@@ -210,6 +215,16 @@ export function buildRider(tex: Textures): Rider {
         const cheer = p.mode === 'won' ? Math.min(1, p.after * 2) : 0;
         group.rotation.set(p.tiltZ * 0.85, Math.PI * cheer, -p.tiltX * 1.05);
       }
+
+      const up = !fallen && p.air > 0.02;
+      if (up !== wasUp) stretching += up ? 5.5 : -6.5;
+      if (p.buck > lastBuck + 0.2) stretching -= 2.2 * p.buck;
+      if (fallen && p.after > 0.8 && p.after - dt <= 0.8) stretching -= 9;
+      wasUp = up;
+      lastBuck = p.buck;
+      stretching += (-190 * stretch - 11 * stretching) * dt;
+      stretch = Math.max(-0.42, Math.min(0.42, stretch + stretching * dt));
+      group.scale.set(1 - stretch * 0.6, 1 + stretch, 1 - stretch * 0.6);
 
       // Crouched over the rug, sunk further by a buck, loose in the air.
       const jiggle = Math.sin(p.clock * 9) * 0.03;
@@ -374,6 +389,9 @@ export function buildNana(tex: Textures): Nana {
       // Digging in: she leans away from the rug the harder she pulls.
       body.rotation.set(-0.16 - wind * 0.2 - Math.min(1, p.heave) * 0.55, 0, p.wind > 0 ? Math.sin(p.clock * 30) * 0.05 * wind + p.side * wind * 0.2 : 0);
       head.rotation.set(p.mode === 'ride' ? 0.18 + wind * 0.2 : -0.1, 0, Math.sin(stride * 0.5) * 0.08);
+      // It swells like a kettle, then pops back.
+      const swell = p.mode === 'ride' ? wind * 0.34 + Math.sin(p.clock * 34) * wind * 0.05 : hopping * 0.4;
+      head.scale.set(1 + swell, 1 + swell * 0.8, 1 + swell);
       const shout = Math.max(wind, Math.min(1, p.heave), hopping * 2, won * (0.6 + Math.sin(p.clock * 9) * 0.4));
       mouth.scale.set(1, 0.5 + shout * 1.5, 1);
       skin.color.copy(calm).lerp(cross, Math.min(1, Math.max(wind, p.heave * 0.7)) * 0.75);

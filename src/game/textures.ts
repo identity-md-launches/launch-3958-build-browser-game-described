@@ -43,6 +43,7 @@ export interface Textures {
   night: THREE.Texture;
   glow: THREE.Texture;
   sign: THREE.Texture;
+  placards: THREE.Texture;
 }
 
 // The name of the game, in stitches: every letter is five wide and seven tall.
@@ -52,6 +53,15 @@ const STITCHES = new Map<string, readonly string[]>([
   ['G', ['01110', '10001', '10000', '10111', '10001', '10001', '01110']],
   ['O', ['01110', '10001', '10001', '10001', '10001', '10001', '01110']],
   ['D', ['11110', '10001', '10001', '10001', '10001', '10001', '11110']],
+  ['N', ['10001', '11001', '11001', '10101', '10011', '10011', '10001']],
+  ['A', ['01110', '10001', '10001', '11111', '10001', '10001', '10001']],
+  ['H', ['10001', '10001', '10001', '11111', '10001', '10001', '10001']],
+  ['Y', ['10001', '10001', '01010', '00100', '00100', '00100', '00100']],
+  ['I', ['11111', '00100', '00100', '00100', '00100', '00100', '11111']],
+  ['K', ['10001', '10010', '10100', '11000', '10100', '10010', '10001']],
+  ['F', ['11111', '10000', '10000', '11110', '10000', '10000', '10000']],
+  ['1', ['00100', '01100', '00100', '00100', '00100', '00100', '01110']],
+  ['0', ['01110', '10001', '10011', '10101', '11001', '10001', '01110']],
   ['E', ['11111', '10000', '10000', '11110', '10000', '10000', '11111']],
 ]);
 
@@ -278,6 +288,21 @@ export function paintTextures(kit: Kit): Textures {
         g.beginPath(); g.arc(x + cell / 2, y + cell / 2, 9.4, 0, Math.PI * 2); g.fill();
         g.fillStyle = '#fff0b8';
         g.beginPath(); g.arc(x + cell / 2, y + cell / 2, 7.6, 0, Math.PI * 2); g.fill();
+      });
+    }),
+    // What the crowd thinks, four cards one above the other, in the same stitches as the rug.
+    placards: painted(kit, 512, 1024, true, (g, w, h) => {
+      const cards: ReadonlyArray<readonly [string, string, string]> = [['GO NANA', '#fff4d6', '#b3202e'], ['HER RUG', '#ffd35c', '#2a0f1c'], ['YOINK', '#fff4d6', '#1c6b34'], ['OOF 10', '#ffb7d3', '#2a0f1c']];
+      cards.forEach(([word, card, ink], i) => {
+        const top = (i * h) / cards.length;
+        const tall = h / cards.length;
+        const cell = Math.min(15, (w - 60) / (word.length * 6 - 1));
+        g.fillStyle = ink;
+        g.fillRect(0, top, w, tall);
+        g.fillStyle = card;
+        g.fillRect(12, top + 12, w - 24, tall - 24);
+        g.fillStyle = ink;
+        letters(word, (w - (word.length * 6 - 1) * cell) / 2, top + (tall - 7 * cell * 1.5) / 2, cell, cell * 1.5, (x, y) => g.fillRect(x, y, cell + 0.5, cell * 1.5 + 0.5));
       });
     }),
     glow: painted(kit, 128, 128, true, (g, w, h) => {

@@ -14,7 +14,7 @@ export interface Puff {
 
 const VERTEX = `
 attribute float aSize; attribute vec4 aTint; varying vec4 vTint; uniform float uScale;
-void main() { vTint = aTint; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_PointSize = aSize * uScale / max(0.1, -p.z); }`;
+void main() { vTint = aTint; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; vTint.a *= smoothstep(1.5, 5.0, -p.z); gl_PointSize = aSize * uScale / max(0.1, -p.z); }`;
 const FRAGMENT = `
 varying vec4 vTint;
 void main() {
